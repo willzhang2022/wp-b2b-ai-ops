@@ -5,18 +5,37 @@
 
 ## P0 前置条件（不满足不交接）
 
-- [ ] 自动备份已上线，**恢复演练过一次**。备份口径按项目拍板（默认建议：异地+30天；生产站实测口径：本机滚动单份 latest，每日覆盖）
+- [ ] 自动备份已上线，**恢复演练过一次**。备份口径按项目拍板（默认建议：异地+30天；mf 站实际口径：本机滚动单份 latest，每日覆盖）
 - [ ] 站点询盘链路端到端实测通过（真人路径 + 机器人隔离路径）
 - [ ] 自定义代码清单已固化成文档（主题/mu-plugins/脚本，标注"客户 AI 禁碰"）
 
 ## P1 基建（约 1.5 天，建站方做）
 
-1. **客户 WP 账号**：默认建议 Shop Manager 档位（管产品/订单，无主题/插件权限）。若客户拍板直接用管理员账号（如生产站口径），必须在 CLAUDE.md 硬规则里加强第 1 条（禁碰主题/插件/设置），备份成为唯一安全网。
+1. **客户 WP 账号**：默认建议 Shop Manager 档位（管产品/订单，无主题/插件权限）。若客户拍板直接用管理员账号（如 mf 站口径），必须在 CLAUDE.md 硬规则里加强第 1 条（禁碰主题/插件/设置），备份成为唯一安全网。
 2. **Application Password**：后台 用户→个人资料 生成，连同站点 URL 写进客户机全局 `~/.zcode/CLAUDE.md`。**建议让客户自己生成**——密码不经过建站方，泄露可自助吊销。
 3. **装 Skill**：`skills/wp-b2b-ai-ops/` → 客户机 `~/.zcode/skills/`。
 4. **数据权限**：客户 Gmail 加为 GSC Property 协作者 + GA4 协作者。
 5. **自动化**：IndexNow mu-plugin（发布/更新自动推送）；每周链接体检（零404）+ 询盘自测 cron，异常推群。
 6. **边界说明**：把"客户能做 / 做不了"清单发给客户（见 README 安全边界表），书面确认。
+7. **服务器安全基线（新站装完必做，mf 站 01-02 实测）**：
+
+   ```nginx
+   # /etc/nginx/sites-available/<站>: server 块内加一行，封死 xmlrpc 爆破
+   location = /xmlrpc.php { return 403; }
+   ```
+
+   ```bash
+   # sshd: 关 root 直登（密码登录本就该关，只留公钥）
+   sudo sed -i "s/^#\?PermitRootLogin.*/PermitRootLogin no/" /etc/ssh/sshd_config && sudo systemctl reload ssh
+   # fail2ban: 10分钟错5次封1小时
+   sudo apt-get install -y fail2ban
+   printf "[sshd]\nenabled = true\nmaxretry = 5\nfindtime = 600\nbantime = 3600\n" | sudo tee /etc/fail2ban/jail.d/sshd.local
+   sudo systemctl enable --now fail2ban
+   # ufw: 先放行 SSH 再 enable（先 enable 再放行=把自己锁死）
+   sudo ufw allow 22/tcp && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw --force enable
+   ```
+
+   改完必须重连验证 SSH 可用、站点 200，再断开原会话。
 
 ## P2 带跑（半天，建站方陪客户）
 
@@ -58,3 +77,6 @@
 | 通知 webhook 存了旧 URL | webhook 配置存完整 URL，改域名时逐个重验 |
 | CF 缓存吞验证 | HEAD 测缓存必错，验证用 GET；改版后双侧回热 |
 | 会话/凭据过期无人知 | 询盘链路 cron 自测兜底，异常推群 |
+| Woo Coming Soon 默认开 | wp-cli 装站后 `wp option update woocommerce_coming_soon no`，否则访客只见占位页、模板全不渲染（mf 12-31 实踩） |
+| FluentSMTP sender_email 不能手改 | 加密校验绑定，改字段触发异常；要改走后台界面连密码一起重存；误清空从 db 备份恢复 option（mf 01-01 实踩，已恢复） |
+| /products/ 布局不对 | 必须用 Woo Shop 归档页（slug=products）渲染主题 archive-product.php，不要建普通页面塞 [products] 短代码（ts 验证模式，mf 12-31 实踩） |
